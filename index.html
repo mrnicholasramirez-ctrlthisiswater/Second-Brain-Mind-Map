@@ -1,0 +1,2733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>Second Brain — Mind Map Launcher</title>
+  <style>
+    :root {
+      --bg-base: #070b14;
+      --bg-elevated: #0d1424;
+      --surface-glass: rgba(13, 20, 36, 0.78);
+      --surface-solid: #10192b;
+      --surface-hover: rgba(30, 41, 67, 0.88);
+      --border-subtle: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent-hub: #818cf8;
+      --accent-hub-2: #38bdf8;
+      --shadow-card: 0 20px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(148, 163, 184, 0.14);
+      --shadow-pill: 0 8px 24px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(148, 163, 184, 0.14);
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Ambient obsidian backdrop */
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(circle at 50% 48%, rgba(99, 102, 241, 0.14) 0%, rgba(14, 165, 233, 0.05) 28%, transparent 60%),
+        radial-gradient(circle at 82% 20%, rgba(56, 189, 248, 0.07) 0%, transparent 40%),
+        radial-gradient(circle at 80% 80%, rgba(167, 139, 250, 0.08) 0%, transparent 42%),
+        radial-gradient(circle at 18% 24%, rgba(52, 211, 153, 0.06) 0%, transparent 38%),
+        radial-gradient(circle at 20% 82%, rgba(251, 113, 133, 0.06) 0%, transparent 40%),
+        var(--bg-base);
+    }
+
+    /* Subtle dot grid synced with pan & zoom */
+    .grid-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px);
+      background-size: 28px 28px;
+      background-position: 0px 0px;
+      mask-image: radial-gradient(ellipse 85% 85% at 50% 50%, black 35%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 85% 85% at 50% 50%, black 35%, transparent 100%);
+      opacity: 0.7;
+    }
+
+    /* Interactive SVG viewport */
+    #viewport {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      cursor: grab;
+      touch-action: none;
+      outline: none;
+    }
+
+    #viewport.dragging {
+      cursor: grabbing;
+    }
+
+    #mindmap-svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* SVG Nodes & Connectors */
+    .connector-group {
+      pointer-events: none;
+    }
+
+    .connector-glow {
+      fill: none;
+      stroke-linecap: round;
+      opacity: 0.16;
+      transition: opacity 0.25s var(--ease-out), stroke-width 0.25s var(--ease-out);
+    }
+
+    .connector-line {
+      fill: none;
+      stroke-linecap: round;
+      opacity: 0.56;
+      transition: opacity 0.25s var(--ease-out), stroke-width 0.25s var(--ease-out);
+    }
+
+    .connector-pair.is-active .connector-glow {
+      opacity: 0.5;
+    }
+
+    .connector-pair.is-active .connector-line {
+      opacity: 1;
+    }
+
+    .connector-pair.is-dimmed .connector-glow,
+    .connector-pair.is-dimmed .connector-line {
+      opacity: 0.06;
+    }
+
+    .connector-pair.is-hidden {
+      opacity: 0 !important;
+      pointer-events: none;
+    }
+
+    .connector-pair {
+      transition: opacity 0.26s var(--ease-out);
+    }
+
+    .node {
+      cursor: pointer;
+      outline: none;
+      transition: opacity 0.25s var(--ease-out);
+    }
+
+    .node-inner {
+      transition: transform 0.28s var(--ease-out), opacity 0.26s var(--ease-out);
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    .node:hover .node-body,
+    .node:focus-visible .node-body {
+      stroke-opacity: 0.9;
+      filter: brightness(1.12);
+    }
+
+    .node.is-selected .node-body {
+      stroke-opacity: 1;
+      stroke-width: 2;
+    }
+
+    .node.is-match .node-match-ring {
+      opacity: 1;
+      animation: matchPulse 2s ease-in-out infinite;
+    }
+
+    .node.is-dimmed {
+      opacity: 0.14;
+    }
+
+    .node.is-dimmed:hover {
+      opacity: 0.65;
+    }
+
+    .node.is-hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .node-body {
+      transition: fill 0.2s ease, stroke 0.2s ease, stroke-opacity 0.2s ease, filter 0.2s ease;
+    }
+
+    .node-match-ring {
+      fill: none;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+
+    .node-external-hint {
+      opacity: 0;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    .node:hover .node-external-hint,
+    .node.is-selected .node-external-hint {
+      opacity: 0.85;
+    }
+
+    .collapse-btn {
+      cursor: pointer;
+    }
+
+    .collapse-btn-bg {
+      transition: fill 0.18s ease, stroke 0.18s ease, transform 0.18s ease;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    .collapse-btn:hover .collapse-btn-bg {
+      filter: brightness(1.25);
+      stroke-opacity: 1;
+    }
+
+    @keyframes matchPulse {
+      0%, 100% {
+        stroke-opacity: 0.95;
+        stroke-width: 2.2;
+      }
+      50% {
+        stroke-opacity: 0.4;
+        stroke-width: 3.4;
+      }
+    }
+
+    @keyframes hubPulse {
+      0%, 100% {
+        opacity: 0.38;
+        transform: scale(1);
+      }
+      50% {
+        opacity: 0.16;
+        transform: scale(1.06);
+      }
+    }
+
+    .hub-aura {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: hubPulse 5s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    /* Top Chrome Header */
+    .top-bar {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: none;
+      transition: opacity 0.25s var(--ease-out), transform 0.25s var(--ease-out);
+    }
+
+    .top-bar > * {
+      pointer-events: auto;
+    }
+
+    .brand-pill {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px 8px 10px;
+      background: var(--surface-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-radius: 999px;
+      box-shadow: var(--shadow-pill);
+      flex-shrink: 0;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, rgba(129, 140, 248, 0.28), rgba(56, 189, 248, 0.22));
+      border: 1px solid rgba(129, 140, 248, 0.45);
+      color: #c7d2fe;
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+
+    .brand-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    /* Search Pill */
+    .search-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      width: 100%;
+      max-width: 340px;
+      background: var(--surface-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-radius: 999px;
+      box-shadow: var(--shadow-pill);
+      padding: 0 10px 0 13px;
+      height: 40px;
+      transition: box-shadow 0.2s ease, background 0.2s ease;
+    }
+
+    .search-wrap:focus-within {
+      background: rgba(15, 23, 42, 0.92);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(129, 140, 248, 0.55), 0 0 20px rgba(99, 102, 241, 0.18);
+    }
+
+    .search-icon {
+      color: var(--text-muted);
+      flex-shrink: 0;
+      margin-right: 8px;
+      transition: color 0.15s ease;
+    }
+
+    .search-wrap:focus-within .search-icon {
+      color: #a5b4fc;
+    }
+
+    #search-input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    #search-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .search-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .search-count {
+      font-size: 11px;
+      font-family: var(--font-mono);
+      color: var(--text-secondary);
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.12);
+      display: none;
+    }
+
+    .search-count.visible {
+      display: inline-flex;
+    }
+
+    .search-count.empty {
+      color: #fda4af;
+      background: rgba(251, 113, 133, 0.14);
+    }
+
+    .search-kbd {
+      font-size: 10.5px;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      border: 1px solid var(--border-subtle);
+      border-radius: 5px;
+      padding: 1px 5px;
+      line-height: 1.4;
+    }
+
+    .search-wrap:focus-within .search-kbd,
+    .search-wrap.has-value .search-kbd {
+      display: none;
+    }
+
+    .search-clear {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border: none;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--text-secondary);
+      cursor: pointer;
+      padding: 0;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .search-clear:hover {
+      background: rgba(148, 163, 184, 0.28);
+      color: var(--text-primary);
+    }
+
+    .search-wrap.has-value .search-clear {
+      display: inline-flex;
+    }
+
+    /* Top Right Actions */
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 38px;
+      padding: 0 13px;
+      border: none;
+      border-radius: 999px;
+      background: var(--surface-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: var(--shadow-pill);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+      white-space: nowrap;
+    }
+
+    .pill-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text-primary);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(148, 163, 184, 0.26);
+    }
+
+    .pill-btn:active {
+      transform: scale(0.97);
+    }
+
+    /* Bottom Controls */
+    .bottom-left {
+      position: fixed;
+      left: 16px;
+      bottom: 16px;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      max-width: calc(100vw - 240px);
+      pointer-events: none;
+      transition: opacity 0.25s var(--ease-out), transform 0.25s var(--ease-out);
+    }
+
+    .legend-chip {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 30px;
+      padding: 0 11px;
+      border: none;
+      border-radius: 999px;
+      background: var(--surface-glass);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(148, 163, 184, 0.12);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .legend-chip:hover,
+    .legend-chip.active {
+      background: var(--surface-hover);
+      color: var(--text-primary);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.46), 0 0 0 1px var(--chip-color, rgba(148, 163, 184, 0.35));
+    }
+
+    .legend-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--chip-color);
+      box-shadow: 0 0 8px var(--chip-color);
+    }
+
+    .zoom-dock {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 12;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 4px;
+      background: var(--surface-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-radius: 999px;
+      box-shadow: var(--shadow-pill);
+      transition: opacity 0.25s ease;
+    }
+
+    .zoom-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      padding: 0;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .zoom-btn:hover {
+      background: rgba(148, 163, 184, 0.16);
+      color: var(--text-primary);
+    }
+
+    .zoom-btn:active {
+      transform: scale(0.94);
+    }
+
+    .zoom-readout {
+      min-width: 44px;
+      height: 30px;
+      padding: 0 6px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .zoom-readout:hover {
+      background: rgba(148, 163, 184, 0.12);
+      color: var(--text-primary);
+    }
+
+    .zoom-divider {
+      width: 1px;
+      height: 16px;
+      background: var(--border-subtle);
+      margin: 0 2px;
+    }
+
+    .embed-exit-btn {
+      display: none;
+    }
+
+    /* Embed Mode chrome reduction */
+    body.embed-mode .top-bar,
+    body.embed-mode .bottom-left {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-8px);
+    }
+
+    body.embed-mode .bottom-left {
+      transform: translateY(8px);
+    }
+
+    body.embed-mode .zoom-dock {
+      right: 12px;
+      bottom: 12px;
+      opacity: 0.72;
+      padding: 3px;
+    }
+
+    body.embed-mode .zoom-dock:hover {
+      opacity: 1;
+    }
+
+    body.embed-mode .embed-exit-btn {
+      display: inline-flex;
+    }
+
+    /* Side Inspector Card */
+    .side-card {
+      position: fixed;
+      top: 72px;
+      right: 16px;
+      z-index: 20;
+      width: 312px;
+      max-height: calc(100vh - 140px);
+      overflow-y: auto;
+      padding: 18px;
+      background: rgba(11, 17, 32, 0.88);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-card);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateX(18px) scale(0.98);
+      transition: opacity 0.24s var(--ease-out), transform 0.28s var(--ease-out);
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    body.embed-mode .side-card {
+      top: 12px;
+      right: 12px;
+      max-height: calc(100vh - 70px);
+    }
+
+    .side-card.open {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateX(0) scale(1);
+    }
+
+    .card-accent-strip {
+      position: absolute;
+      top: 0;
+      left: 20px;
+      right: 20px;
+      height: 2px;
+      border-radius: 0 0 999px 999px;
+      background: var(--card-accent, var(--accent-hub));
+      box-shadow: 0 0 14px var(--card-accent, var(--accent-hub));
+      opacity: 0.9;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .card-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      color: var(--card-accent, #c7d2fe);
+      background: rgba(148, 163, 184, 0.1);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+
+    .card-badge-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--card-accent, var(--accent-hub));
+      box-shadow: 0 0 8px var(--card-accent, var(--accent-hub));
+    }
+
+    .card-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border: none;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.1);
+      color: var(--text-secondary);
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .card-close:hover {
+      background: rgba(148, 163, 184, 0.22);
+      color: var(--text-primary);
+    }
+
+    .card-title-row {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      margin-bottom: 8px;
+    }
+
+    .card-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      background: rgba(148, 163, 184, 0.08);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      color: var(--card-accent, #c7d2fe);
+      flex-shrink: 0;
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      line-height: 1.2;
+    }
+
+    .card-domain {
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      margin-top: 2px;
+      word-break: break-all;
+    }
+
+    .card-summary {
+      margin: 10px 0 16px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #cbd5e1;
+    }
+
+    .card-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn-primary, .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      height: 38px;
+      border-radius: 10px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      border: none;
+      transition: transform 0.14s ease, filter 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+    }
+
+    .btn-primary:active, .btn-secondary:active {
+      transform: scale(0.97);
+    }
+
+    .btn-primary {
+      flex: 1.15;
+      background: var(--card-accent, var(--accent-hub));
+      color: #060912;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.1);
+    }
+
+    .btn-secondary {
+      flex: 1;
+      background: rgba(148, 163, 184, 0.1);
+      color: var(--text-primary);
+      border: 1px solid var(--border-subtle);
+      font-weight: 500;
+    }
+
+    .btn-secondary:hover {
+      background: rgba(148, 163, 184, 0.18);
+      border-color: var(--border-strong);
+    }
+
+    .btn-secondary.copied {
+      color: #6ee7b7;
+      border-color: rgba(52, 211, 153, 0.45);
+      background: rgba(52, 211, 153, 0.12);
+    }
+
+    .card-section-label {
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin: 14px 0 8px;
+    }
+
+    .card-link-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .card-child-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      text-decoration: none;
+      font-size: 12.5px;
+      font-weight: 500;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .card-child-item:hover {
+      background: rgba(30, 41, 67, 0.85);
+      border-color: var(--card-accent, var(--border-strong));
+    }
+
+    .card-child-sub {
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    .shortcut-grid {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 12px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      align-items: center;
+    }
+
+    .shortcut-key {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-primary);
+      background: rgba(148, 163, 184, 0.12);
+      border: 1px solid var(--border-subtle);
+      border-radius: 5px;
+      padding: 2px 6px;
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    /* Responsive adjustments (narrow screens & compact Notion embeds) */
+    @media (max-width: 760px) {
+      .brand-sub,
+      .btn-label {
+        display: none;
+      }
+
+      .brand-pill {
+        padding: 6px 10px 6px 7px;
+      }
+
+      .pill-btn {
+        width: 38px;
+        padding: 0;
+        justify-content: center;
+      }
+
+      .search-wrap {
+        max-width: none;
+      }
+
+      .bottom-left {
+        display: none;
+      }
+
+      .side-card {
+        top: auto;
+        left: 12px;
+        right: 12px;
+        bottom: 60px;
+        width: auto;
+        max-height: 55vh;
+        transform: translateY(16px) scale(0.98);
+      }
+
+      body.embed-mode .side-card {
+        top: auto;
+        bottom: 54px;
+      }
+
+      .side-card.open {
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    /* Custom subtle scrollbar inside side card */
+    .side-card::-webkit-scrollbar {
+      width: 6px;
+    }
+    .side-card::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.22);
+      border-radius: 999px;
+    }
+    .side-card::-webkit-scrollbar-track {
+      background: transparent;
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+  <div class="grid-layer" id="grid-layer" aria-hidden="true"></div>
+
+  <!-- Interactive Mind Map Canvas (SVG) -->
+  <div id="viewport" tabindex="0" aria-label="Second Brain interactive mind map">
+    <svg id="mindmap-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Second Brain launcher mind map">
+      <defs>
+        <filter id="glow-soft" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="4.5" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        <filter id="glow-line" x="-25%" y="-25%" width="150%" height="150%">
+          <feGaussianBlur stdDeviation="3" result="blur" />
+        </filter>
+        <linearGradient id="hub-border-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#818cf8" />
+          <stop offset="50%" stop-color="#38bdf8" />
+          <stop offset="100%" stop-color="#a78bfa" />
+        </linearGradient>
+        <linearGradient id="hub-fill-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#17203a" />
+          <stop offset="100%" stop-color="#0d1425" />
+        </linearGradient>
+      </defs>
+      <g id="scene">
+        <g id="connectors-layer" class="connector-group"></g>
+        <g id="nodes-layer"></g>
+      </g>
+    </svg>
+  </div>
+
+  <!-- Top Chrome -->
+  <header class="top-bar" id="top-bar">
+    <div class="brand-pill">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3" />
+          <circle cx="5" cy="6" r="2" />
+          <circle cx="19" cy="6" r="2" />
+          <circle cx="5" cy="18" r="2" />
+          <circle cx="19" cy="18" r="2" />
+          <line x1="9.8" y1="9.8" x2="6.5" y2="7.4" />
+          <line x1="14.2" y1="9.8" x2="17.5" y2="7.4" />
+          <line x1="9.8" y1="14.2" x2="6.5" y2="16.6" />
+          <line x1="14.2" y1="14.2" x2="17.5" y2="16.6" />
+        </svg>
+      </div>
+      <div class="brand-text">
+        <span class="brand-title">Second Brain</span>
+        <span class="brand-sub" id="brand-stats">5 branches · 16 links</span>
+      </div>
+    </div>
+
+    <div class="search-wrap" id="search-wrap">
+      <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="8" />
+        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+      </svg>
+      <input
+        id="search-input"
+        type="text"
+        placeholder="Search nodes, categories, URLs…"
+        autocomplete="off"
+        spellcheck="false"
+        aria-label="Search mind map nodes"
+      />
+      <div class="search-meta">
+        <span class="search-count" id="search-count"></span>
+        <span class="search-kbd">/</span>
+        <button class="search-clear" id="search-clear" type="button" title="Clear search (Esc)" aria-label="Clear search">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <button class="pill-btn" id="toggle-all-btn" type="button" title="Collapse or expand all branches">
+        <svg id="toggle-all-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="4 14 10 14 10 20" />
+          <polyline points="20 10 14 10 14 4" />
+          <line x1="14" y1="10" x2="21" y2="3" />
+          <line x1="3" y1="21" x2="10" y2="14" />
+        </svg>
+        <span class="btn-label" id="toggle-all-label">Collapse All</span>
+      </button>
+      <button class="pill-btn" id="embed-toggle-btn" type="button" title="Toggle clean Embed Mode for Notion (?embed=1)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <polyline points="9 9 6 12 9 15" />
+          <polyline points="15 9 18 12 15 15" />
+        </svg>
+        <span class="btn-label">Embed Mode</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Bottom-left Branch Legend / Quick Jump -->
+  <nav class="bottom-left" id="branch-legend" aria-label="Jump to category"></nav>
+
+  <!-- Bottom-right Zoom & View Controls -->
+  <div class="zoom-dock" aria-label="Viewport controls">
+    <button class="zoom-btn" id="zoom-out-btn" type="button" title="Zoom out (-)" aria-label="Zoom out">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+        <line x1="5" y1="12" x2="19" y2="12" />
+      </svg>
+    </button>
+    <button class="zoom-readout" id="zoom-reset-btn" type="button" title="Reset view (0)">100%</button>
+    <button class="zoom-btn" id="zoom-in-btn" type="button" title="Zoom in (+)" aria-label="Zoom in">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+        <line x1="12" y1="5" x2="12" y2="19" />
+        <line x1="5" y1="12" x2="19" y2="12" />
+      </svg>
+    </button>
+    <div class="zoom-divider" aria-hidden="true"></div>
+    <button class="zoom-btn" id="fit-btn" type="button" title="Reset & fit to view (0)" aria-label="Fit to view">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+        <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+        <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+        <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+        <circle cx="12" cy="12" r="2.2" />
+      </svg>
+    </button>
+    <button class="zoom-btn embed-exit-btn" id="embed-exit-btn" type="button" title="Exit Embed Mode" aria-label="Exit Embed Mode">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 3 21 3 21 9" />
+        <polyline points="9 21 3 21 3 15" />
+        <line x1="21" y1="3" x2="14" y2="10" />
+        <line x1="3" y1="21" x2="10" y2="14" />
+      </svg>
+    </button>
+  </div>
+
+  <!-- Compact Floating Side Card -->
+  <aside class="side-card" id="side-card" aria-live="polite" aria-label="Selected node details">
+    <div class="card-accent-strip"></div>
+    <div class="card-header">
+      <span class="card-badge" id="card-badge">
+        <span class="card-badge-dot"></span>
+        <span id="card-category">Category</span>
+      </span>
+      <button class="card-close" id="card-close" type="button" title="Close (Esc)" aria-label="Close details">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      </button>
+    </div>
+    <div class="card-title-row">
+      <div class="card-icon" id="card-icon"></div>
+      <div style="min-width: 0;">
+        <h2 class="card-title" id="card-title">Node Title</h2>
+        <div class="card-domain" id="card-domain"></div>
+      </div>
+    </div>
+    <p class="card-summary" id="card-summary"></p>
+    <div id="card-body"></div>
+  </aside>
+
+  <script>
+    /* ==========================================================================
+       SECOND BRAIN DATA — Edit this single JSON array to add, edit, or reorder.
+       Fields per branch:
+         - id: unique string
+         - category: branch display label
+         - color: hex accent color
+         - side: "left" or "right" (optional; auto-balanced if omitted)
+         - icon: key from ICON_PATHS below (optional)
+         - summary: 1-line description
+         - links: array of { id, title, url, summary, icon? }
+       ========================================================================== */
+    const MIND_MAP_DATA = [
+      {
+        id: "boards-study",
+        category: "Boards & Study",
+        color: "#38bdf8",
+        side: "right",
+        icon: "book",
+        summary: "Core medical board prep, question banks, and spaced repetition.",
+        links: [
+          {
+            id: "uworld",
+            title: "UWorld",
+            url: "https://www.uworld.com",
+            summary: "High-yield board-style practice questions and detailed explanations.",
+            icon: "target"
+          },
+          {
+            id: "ankiweb",
+            title: "AnkiWeb",
+            url: "https://ankiweb.net",
+            summary: "Synced spaced-repetition flashcards for long-term retention.",
+            icon: "layers"
+          },
+          {
+            id: "amboss",
+            title: "AMBOSS",
+            url: "https://www.amboss.com",
+            summary: "Integrated clinical reference library and medical Qbank.",
+            icon: "stethoscope"
+          },
+          {
+            id: "sketchy-medical",
+            title: "Sketchy Medical",
+            url: "https://www.sketchy.com",
+            summary: "Visual memory stories for microbiology, pharmacology, and pathology.",
+            icon: "sparkles"
+          }
+        ]
+      },
+      {
+        id: "ai-notes",
+        category: "AI & Notes",
+        color: "#a78bfa",
+        side: "right",
+        icon: "cpu",
+        summary: "AI assistants, research synthesis, audio reading, and cloud files.",
+        links: [
+          {
+            id: "gemini",
+            title: "Gemini",
+            url: "https://gemini.google.com",
+            summary: "Multimodal AI assistant for brainstorming, study guides, and coding.",
+            icon: "spark"
+          },
+          {
+            id: "notebooklm",
+            title: "NotebookLM",
+            url: "https://notebooklm.google.com",
+            summary: "Source-grounded AI notebook for synthesizing PDFs, notes, and lectures.",
+            icon: "notebook"
+          },
+          {
+            id: "naturalreader",
+            title: "NaturalReader",
+            url: "https://www.naturalreader.com",
+            summary: "AI text-to-speech reader for listening to articles and study documents.",
+            icon: "headphones"
+          },
+          {
+            id: "google-drive",
+            title: "Google Drive",
+            url: "https://drive.google.com",
+            summary: "Central cloud storage for documents, slides, PDFs, and shared files.",
+            icon: "folder"
+          }
+        ]
+      },
+      {
+        id: "planning-time",
+        category: "Planning & Time",
+        color: "#34d399",
+        side: "left",
+        icon: "calendar",
+        summary: "Daily task capture, priorities, habits, and schedule blocking.",
+        links: [
+          {
+            id: "ticktick",
+            title: "TickTick",
+            url: "https://ticktick.com",
+            summary: "Tasks, habits, Pomodoro timer, and daily execution lists.",
+            icon: "check"
+          },
+          {
+            id: "google-calendar",
+            title: "Google Calendar",
+            url: "https://calendar.google.com",
+            summary: "Time-blocking, deadlines, rotations, and personal schedule.",
+            icon: "calendar"
+          }
+        ]
+      },
+      {
+        id: "health-kitchen",
+        category: "Health & Kitchen",
+        color: "#fbbf24",
+        side: "left",
+        icon: "activity",
+        summary: "Biometrics, endurance training, nutrition tracking, and meal macros.",
+        links: [
+          {
+            id: "garmin-connect",
+            title: "Garmin Connect",
+            url: "https://connect.garmin.com",
+            summary: "Activity tracking, sleep metrics, HRV, and workout analytics.",
+            icon: "activity"
+          },
+          {
+            id: "macrofactor",
+            title: "MacroFactor",
+            url: "https://macrofactorapp.com",
+            summary: "Adaptive nutrition logging, expenditure trends, and macro coaching.",
+            icon: "flame"
+          }
+        ]
+      },
+      {
+        id: "life-media",
+        category: "Life & Media",
+        color: "#fb7185",
+        side: "left",
+        icon: "compass",
+        summary: "Reading lists, travel stays, PC gaming, and video learning.",
+        links: [
+          {
+            id: "goodreads",
+            title: "Goodreads",
+            url: "https://www.goodreads.com",
+            summary: "Reading tracker, book ratings, shelves, and recommendations.",
+            icon: "book-open"
+          },
+          {
+            id: "airbnb",
+            title: "Airbnb",
+            url: "https://www.airbnb.com",
+            summary: "Trip planning, short-term stays, and saved travel wishlists.",
+            icon: "home"
+          },
+          {
+            id: "steam",
+            title: "Steam",
+            url: "https://store.steampowered.com",
+            summary: "PC game library, store deals, reviews, and downloads.",
+            icon: "gamepad"
+          },
+          {
+            id: "youtube",
+            title: "Youtube",
+            url: "https://www.youtube.com/",
+            summary: "Video lectures, tutorials, documentaries, and downtime.",
+            icon: "play"
+          }
+        ]
+      }
+    ];
+
+    /* ==========================================================================
+       Crisp inline SVG icon paths (24x24 viewBox, stroke-based)
+       ========================================================================== */
+    const ICON_PATHS = {
+      hub: '<circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><line x1="9.8" y1="9.8" x2="6.5" y2="7.4"/><line x1="14.2" y1="9.8" x2="17.5" y2="7.4"/><line x1="9.8" y1="14.2" x2="6.5" y2="16.6"/><line x1="14.2" y1="14.2" x2="17.5" y2="16.6"/>',
+      book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+      "book-open": '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+      target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+      layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+      stethoscope: '<path d="M4.5 3v6a4.5 4.5 0 0 0 9 0V3"/><path d="M9 13.5v2a4.5 4.5 0 0 0 9 0v-2.5"/><circle cx="18" cy="11" r="2"/>',
+      sparkles: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 3v3M20.5 4.5h-3"/>',
+      spark: '<path d="M12 2C12 8 8 12 2 12c6 0 10 4 10 10 0-6 4-10 10-10-6 0-10-4-10-10z"/>',
+      cpu: '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="2" x2="9" y2="5"/><line x1="15" y1="2" x2="15" y2="5"/><line x1="9" y1="19" x2="9" y2="22"/><line x1="15" y1="19" x2="15" y2="22"/>',
+      notebook: '<rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="13" y2="16"/>',
+      headphones: '<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z"/><path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>',
+      folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+      calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+      check: '<circle cx="12" cy="12" r="9"/><polyline points="8.5 12.5 11 15 16 9.5"/>',
+      activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+      flame: '<path d="M12 22c4 0 7-3 7-7 0-4.5-3.5-7-5-11-.7 2.2-2.2 3.3-3 4-.8-1-1-2.5-1-4-3 2.5-5 6.3-5 11 0 4 3 7 7 7z"/>',
+      compass: '<circle cx="12" cy="12" r="9"/><polygon points="16.2 7.8 14.1 14.1 7.8 16.2 9.9 9.9 16.2 7.8"/>',
+      home: '<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>',
+      gamepad: '<rect x="2" y="7" width="20" height="11" rx="4"/><line x1="6" y1="12.5" x2="10" y2="12.5"/><line x1="8" y1="10.5" x2="8" y2="14.5"/><circle cx="15.5" cy="11.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="17.8" cy="13.5" r="0.9" fill="currentColor" stroke="none"/>',
+      play: '<rect x="2.5" y="5" width="19" height="14" rx="4"/><polygon points="10 9.2 15.6 12 10 14.8 10 9.2" fill="currentColor" stroke="none"/>',
+      link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'
+    };
+
+    const SVG_NS = "http://www.w3.org/2000/svg";
+
+    function createSvgEl(tag, attrs = {}) {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        el.setAttribute(k, v);
+      }
+      return el;
+    }
+
+    function iconMarkup(name, size = 18) {
+      const body = ICON_PATHS[name] || ICON_PATHS.link;
+      return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+    }
+
+    function getDomain(url) {
+      try {
+        return new URL(url).hostname.replace(/^www\./, "");
+      } catch {
+        return url;
+      }
+    }
+
+    /* ==========================================================================
+       Text Measurement Helper (for exact crisp SVG node widths)
+       ========================================================================== */
+    const measureCanvas = document.createElement("canvas");
+    const measureCtx = measureCanvas.getContext("2d");
+
+    function measureTextWidth(text, font) {
+      measureCtx.font = font;
+      return measureCtx.measureText(text).width;
+    }
+
+    /* ==========================================================================
+       State
+       ========================================================================== */
+    const state = {
+      collapsed: new Set(),        // branch ids explicitly collapsed by user
+      selectedId: null,            // "hub", branch id, or link id
+      hoveredId: null,
+      searchQuery: "",
+      embedMode: false,
+      view: { x: 0, y: 0, scale: 1 },
+      targetView: { x: 0, y: 0, scale: 1 },
+      animating: false,
+      bounds: { minX: -620, maxX: 620, minY: -320, maxY: 320 }
+    };
+
+    // Detect ?embed=1 (or ?embed=true)
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("embed") === "1" || params.get("embed") === "true") {
+      state.embedMode = true;
+      document.body.classList.add("embed-mode");
+    }
+
+    // Lookup maps & layout structures
+    const nodeIndex = new Map();     // id -> node data object
+    const domNodes = new Map();      // id -> <g class="node">
+    const domConnectors = [];        // [{ el, fromId, toId, branchId }]
+    const domCollapseLabels = new Map(); // branchId -> { textEl, bgEl }
+
+    /* ==========================================================================
+       Layout Engine — balanced bilateral organic mind map
+       Automatically adapts when you add/edit branches or links in MIND_MAP_DATA
+       ========================================================================== */
+    function computeLayout() {
+      const hubW = 178;
+      const hubH = 72;
+      const branchH = 48;
+      const leafH = 40;
+      const leafGapY = 14;
+      const branchGapY = 34;
+      const branchXBase = 248;
+      const leafXBase = 508;
+
+      const hubNode = {
+        id: "hub",
+        type: "hub",
+        title: "Second Brain",
+        subtitle: `${MIND_MAP_DATA.length} branches · ${countTotalLinks()} links`,
+        summary: "Your personal command hub for board prep, AI workflows, planning, health, and media.",
+        color: "#818cf8",
+        icon: "hub",
+        x: 0,
+        y: 0,
+        w: hubW,
+        h: hubH
+      };
+
+      const leftBranches = [];
+      const rightBranches = [];
+      let leftWeight = 0;
+      let rightWeight = 0;
+
+      // Partition honoring optional explicit `side`, greedy balancing otherwise
+      for (const branch of MIND_MAP_DATA) {
+        const w = Math.max(1, (branch.links || []).length);
+        if (branch.side === "left") {
+          leftBranches.push(branch);
+          leftWeight += w;
+        } else if (branch.side === "right") {
+          rightBranches.push(branch);
+          rightWeight += w;
+        } else if (rightWeight <= leftWeight) {
+          rightBranches.push(branch);
+          rightWeight += w;
+        } else {
+          leftBranches.push(branch);
+          leftWeight += w;
+        }
+      }
+
+      const branches = [];
+      const leaves = [];
+      const edges = [];
+
+      function placeSide(list, sideSign) {
+        if (!list.length) return;
+
+        // Calculate vertical span of each branch group
+        const groups = list.map((b) => {
+          const count = (b.links || []).length;
+          const leavesSpan = count > 0 ? count * leafH + (count - 1) * leafGapY : branchH;
+          const height = Math.max(branchH, leavesSpan);
+          return { branch: b, height, leavesSpan };
+        });
+
+        const totalH =
+          groups.reduce((acc, g) => acc + g.height, 0) +
+          Math.max(0, groups.length - 1) * branchGapY;
+
+        let cursorY = -totalH / 2;
+
+        groups.forEach((g, idx) => {
+          const b = g.branch;
+          const centerY = cursorY + g.height / 2;
+          const linkCount = (b.links || []).length;
+
+          // Subtle horizontal arc so middle branches bow gently outward
+          const norm = groups.length > 1 ? (idx / (groups.length - 1)) * 2 - 1 : 0;
+          const arcOffset = (1 - norm * norm) * 18;
+
+          const bw = Math.round(
+            Math.max(
+              174,
+              Math.min(230, measureTextWidth(b.category, "600 13.5px -apple-system, BlinkMacSystemFont, sans-serif") + 78)
+            )
+          );
+          const bx = sideSign * (branchXBase + arcOffset);
+
+          const branchNode = {
+            id: b.id,
+            type: "branch",
+            branchId: b.id,
+            side: sideSign > 0 ? "right" : "left",
+            title: b.category,
+            category: b.category,
+            color: b.color || "#38bdf8",
+            icon: b.icon || "folder",
+            summary: b.summary || `${linkCount} saved links`,
+            links: b.links || [],
+            x: bx,
+            y: centerY,
+            w: bw,
+            h: branchH
+          };
+          branches.push(branchNode);
+
+          // Hub -> Branch edge
+          edges.push({
+            id: `edge-hub-${b.id}`,
+            from: hubNode,
+            to: branchNode,
+            branchId: b.id,
+            color: branchNode.color,
+            side: branchNode.side,
+            level: 1
+          });
+
+          // Leaf links fanned around the branch's vertical center
+          let leafY = centerY - g.leavesSpan / 2 + leafH / 2;
+          (b.links || []).forEach((link) => {
+            const lw = Math.round(
+              Math.max(
+                148,
+                Math.min(212, measureTextWidth(link.title, "500 13px -apple-system, BlinkMacSystemFont, sans-serif") + 66)
+              )
+            );
+            // Position leaf left/right edge neatly aligned vertically per side
+            const innerX = sideSign * (leafXBase - 84 + arcOffset * 0.45);
+            const lx = innerX + sideSign * (lw / 2);
+
+            const leafNode = {
+              id: link.id,
+              type: "leaf",
+              branchId: b.id,
+              side: branchNode.side,
+              title: link.title,
+              category: b.category,
+              color: branchNode.color,
+              icon: link.icon || "link",
+              url: link.url,
+              domain: getDomain(link.url),
+              summary: link.summary || `Open ${link.title} in a new tab.`,
+              x: lx,
+              y: leafY,
+              w: lw,
+              h: leafH
+            };
+            leaves.push(leafNode);
+
+            edges.push({
+              id: `edge-${b.id}-${link.id}`,
+              from: branchNode,
+              to: leafNode,
+              branchId: b.id,
+              color: branchNode.color,
+              side: branchNode.side,
+              level: 2
+            });
+
+            leafY += leafH + leafGapY;
+          });
+
+          cursorY += g.height + branchGapY;
+        });
+      }
+
+      placeSide(rightBranches, 1);
+      placeSide(leftBranches, -1);
+
+      return { hubNode, branches, leaves, edges };
+    }
+
+    function countTotalLinks() {
+      return MIND_MAP_DATA.reduce((sum, b) => sum + (b.links ? b.links.length : 0), 0);
+    }
+
+    /* ==========================================================================
+       Rendering
+       ========================================================================== */
+    const viewport = document.getElementById("viewport");
+    const svg = document.getElementById("mindmap-svg");
+    const scene = document.getElementById("scene");
+    const connectorsLayer = document.getElementById("connectors-layer");
+    const nodesLayer = document.getElementById("nodes-layer");
+    const gridLayer = document.getElementById("grid-layer");
+
+    function buildConnectorPath(edge) {
+      const sign = edge.side === "right" ? 1 : -1;
+      const x1 = edge.from.x + sign * (edge.from.w / 2);
+      const y1 = edge.from.y;
+      const x2 = edge.to.x - sign * (edge.to.w / 2);
+      const y2 = edge.to.y;
+      const dx = Math.abs(x2 - x1);
+      const pull = edge.level === 1 ? dx * 0.56 : dx * 0.52;
+      const cx1 = x1 + sign * pull;
+      const cx2 = x2 - sign * pull;
+      return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${cx1.toFixed(1)} ${y1.toFixed(1)}, ${cx2.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+    }
+
+    function computeBounds(allNodes) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const n of allNodes) {
+        minX = Math.min(minX, n.x - n.w / 2);
+        maxX = Math.max(maxX, n.x + n.w / 2);
+        minY = Math.min(minY, n.y - n.h / 2);
+        maxY = Math.max(maxY, n.y + n.h / 2);
+      }
+      return { minX, maxX, minY, maxY };
+    }
+
+    function renderMindMap() {
+      connectorsLayer.innerHTML = "";
+      nodesLayer.innerHTML = "";
+      nodeIndex.clear();
+      domNodes.clear();
+      domConnectors.length = 0;
+      domCollapseLabels.clear();
+
+      const { hubNode, branches, leaves, edges } = computeLayout();
+      const allNodes = [hubNode, ...branches, ...leaves];
+      allNodes.forEach((n) => nodeIndex.set(n.id, n));
+      state.bounds = computeBounds(allNodes);
+
+      // Update header stats
+      document.getElementById("brand-stats").textContent =
+        `${branches.length} branches · ${leaves.length} links`;
+
+      // Render connectors
+      for (const edge of edges) {
+        const pair = createSvgEl("g", {
+          class: "connector-pair",
+          "data-branch": edge.branchId,
+          "data-from": edge.from.id,
+          "data-to": edge.to.id
+        });
+        const d = buildConnectorPath(edge);
+        const glowWidth = edge.level === 1 ? 6 : 4.2;
+        const lineWidth = edge.level === 1 ? 2.2 : 1.5;
+
+        const glowPath = createSvgEl("path", {
+          d,
+          class: "connector-glow",
+          stroke: edge.color,
+          "stroke-width": glowWidth,
+          filter: "url(#glow-line)"
+        });
+        const linePath = createSvgEl("path", {
+          d,
+          class: "connector-line",
+          stroke: edge.color,
+          "stroke-width": lineWidth
+        });
+
+        pair.appendChild(glowPath);
+        pair.appendChild(linePath);
+        connectorsLayer.appendChild(pair);
+        domConnectors.push({
+          el: pair,
+          fromId: edge.from.id,
+          toId: edge.to.id,
+          branchId: edge.branchId,
+          level: edge.level
+        });
+      }
+
+      // Render leaf nodes
+      for (const leaf of leaves) {
+        const g = buildLeafNode(leaf);
+        nodesLayer.appendChild(g);
+        domNodes.set(leaf.id, g);
+      }
+
+      // Render branch nodes
+      for (const branch of branches) {
+        const g = buildBranchNode(branch);
+        nodesLayer.appendChild(g);
+        domNodes.set(branch.id, g);
+      }
+
+      // Render center hub node on top
+      const hubEl = buildHubNode(hubNode);
+      nodesLayer.appendChild(hubEl);
+      domNodes.set(hubNode.id, hubEl);
+
+      // Build bottom-left category legend
+      renderLegend(branches);
+
+      // Apply visual state
+      updateVisualStates();
+    }
+
+    function buildHubNode(node) {
+      const g = createSvgEl("g", {
+        class: "node node-hub",
+        "data-id": node.id,
+        transform: `translate(${node.x}, ${node.y})`,
+        tabindex: "0",
+        role: "button",
+        "aria-label": `${node.title} hub`
+      });
+
+      const inner = createSvgEl("g", { class: "node-inner" });
+      const rx = 20;
+
+      // Soft pulsing ambient ring
+      inner.appendChild(createSvgEl("rect", {
+        x: -node.w / 2 - 12,
+        y: -node.h / 2 - 12,
+        width: node.w + 24,
+        height: node.h + 24,
+        rx: rx + 10,
+        fill: "none",
+        stroke: "url(#hub-border-grad)",
+        "stroke-width": "1.5",
+        class: "hub-aura"
+      }));
+
+      // Match / focus ring
+      inner.appendChild(createSvgEl("rect", {
+        x: -node.w / 2 - 5,
+        y: -node.h / 2 - 5,
+        width: node.w + 10,
+        height: node.h + 10,
+        rx: rx + 4,
+        stroke: "#a5b4fc",
+        "stroke-width": "2.2",
+        class: "node-match-ring"
+      }));
+
+      // Body
+      inner.appendChild(createSvgEl("rect", {
+        x: -node.w / 2,
+        y: -node.h / 2,
+        width: node.w,
+        height: node.h,
+        rx,
+        fill: "url(#hub-fill-grad)",
+        stroke: "url(#hub-border-grad)",
+        "stroke-width": "1.8",
+        class: "node-body",
+        filter: "url(#glow-soft)"
+      }));
+
+      // Icon disc
+      const iconDisc = createSvgEl("circle", {
+        cx: -node.w / 2 + 28,
+        cy: 0,
+        r: 17,
+        fill: "rgba(129, 140, 248, 0.16)",
+        stroke: "rgba(129, 140, 248, 0.45)",
+        "stroke-width": "1"
+      });
+      inner.appendChild(iconDisc);
+
+      const iconSvg = createSvgEl("g", {
+        transform: `translate(${-node.w / 2 + 19}, -9) scale(0.75)`,
+        fill: "none",
+        stroke: "#c7d2fe",
+        "stroke-width": "2",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round"
+      });
+      iconSvg.innerHTML = ICON_PATHS.hub;
+      inner.appendChild(iconSvg);
+
+      // Title
+      const title = createSvgEl("text", {
+        x: -node.w / 2 + 54,
+        y: -4,
+        fill: "#f8fafc",
+        "font-size": "15",
+        "font-weight": "700",
+        "letter-spacing": "-0.02em"
+      });
+      title.textContent = node.title;
+      inner.appendChild(title);
+
+      // Subtitle
+      const sub = createSvgEl("text", {
+        x: -node.w / 2 + 54,
+        y: 14,
+        fill: "#94a3b8",
+        "font-size": "10.5",
+        "font-weight": "500"
+      });
+      sub.textContent = node.subtitle;
+      inner.appendChild(sub);
+
+      g.appendChild(inner);
+      attachNodeEvents(g, node);
+      return g;
+    }
+
+    function buildBranchNode(node) {
+      const g = createSvgEl("g", {
+        class: "node node-branch",
+        "data-id": node.id,
+        "data-branch": node.branchId,
+        transform: `translate(${node.x}, ${node.y})`,
+        tabindex: "0",
+        role: "button",
+        "aria-label": `${node.title} category (${node.links.length} links)`
+      });
+
+      const inner = createSvgEl("g", { class: "node-inner" });
+      const rx = 14;
+      const isRight = node.side === "right";
+
+      // Match ring
+      inner.appendChild(createSvgEl("rect", {
+        x: -node.w / 2 - 4,
+        y: -node.h / 2 - 4,
+        width: node.w + 8,
+        height: node.h + 8,
+        rx: rx + 4,
+        stroke: node.color,
+        "stroke-width": "2.2",
+        class: "node-match-ring"
+      }));
+
+      // Body
+      inner.appendChild(createSvgEl("rect", {
+        x: -node.w / 2,
+        y: -node.h / 2,
+        width: node.w,
+        height: node.h,
+        rx,
+        fill: "#0f172a",
+        stroke: node.color,
+        "stroke-opacity": "0.52",
+        "stroke-width": "1.5",
+        class: "node-body"
+      }));
+
+      // Subtle inner accent tint bar
+      const barX = isRight ? -node.w / 2 + 2 : node.w / 2 - 5;
+      inner.appendChild(createSvgEl("rect", {
+        x: barX,
+        y: -node.h / 2 + 11,
+        width: 3,
+        height: node.h - 22,
+        rx: 2,
+        fill: node.color,
+        opacity: "0.85"
+      }));
+
+      // Icon container
+      const iconX = isRight ? -node.w / 2 + 14 : node.w / 2 - 40;
+      inner.appendChild(createSvgEl("rect", {
+        x: iconX,
+        y: -13,
+        width: 26,
+        height: 26,
+        rx: 8,
+        fill: node.color,
+        "fill-opacity": "0.14"
+      }));
+
+      const iconG = createSvgEl("g", {
+        transform: `translate(${iconX + 5.5}, -7.5) scale(0.625)`,
+        fill: "none",
+        stroke: node.color,
+        "stroke-width": "2.2",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round"
+      });
+      iconG.innerHTML = ICON_PATHS[node.icon] || ICON_PATHS.folder;
+      inner.appendChild(iconG);
+
+      // Category label
+      const textX = isRight ? -node.w / 2 + 48 : node.w / 2 - 48;
+      const label = createSvgEl("text", {
+        x: textX,
+        y: 4.5,
+        fill: "#f1f5f9",
+        "font-size": "13.2",
+        "font-weight": "600",
+        "letter-spacing": "-0.01em",
+        "text-anchor": isRight ? "start" : "end"
+      });
+      label.textContent = node.title;
+      inner.appendChild(label);
+
+      // Collapse / Expand pill on outward edge
+      const pillX = isRight ? node.w / 2 + 1 : -node.w / 2 - 1;
+      const collapseG = createSvgEl("g", {
+        class: "collapse-btn",
+        transform: `translate(${pillX}, 0)`,
+        role: "button",
+        "aria-label": `Toggle ${node.title} branch`
+      });
+
+      const pillBg = createSvgEl("rect", {
+        x: -11,
+        y: -10,
+        width: 22,
+        height: 20,
+        rx: 10,
+        fill: "#0d1424",
+        stroke: node.color,
+        "stroke-opacity": "0.6",
+        "stroke-width": "1.2",
+        class: "collapse-btn-bg"
+      });
+      const pillText = createSvgEl("text", {
+        x: 0,
+        y: 3.8,
+        fill: node.color,
+        "font-size": "11",
+        "font-weight": "700",
+        "text-anchor": "middle",
+        "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
+      });
+      pillText.textContent = "−";
+
+      collapseG.appendChild(pillBg);
+      collapseG.appendChild(pillText);
+      collapseG.addEventListener("pointerdown", (e) => e.stopPropagation());
+      collapseG.addEventListener("pointerup", (e) => e.stopPropagation());
+      collapseG.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleBranch(node.branchId);
+      });
+
+      inner.appendChild(collapseG);
+      domCollapseLabels.set(node.branchId, { textEl: pillText, bgEl: pillBg });
+
+      g.appendChild(inner);
+      attachNodeEvents(g, node);
+
+      // Double-click branch to collapse/expand
+      g.addEventListener("dblclick", (e) => {
+        e.stopPropagation();
+        toggleBranch(node.branchId);
+      });
+
+      return g;
+    }
+
+    function buildLeafNode(node) {
+      const g = createSvgEl("g", {
+        class: "node node-leaf",
+        "data-id": node.id,
+        "data-branch": node.branchId,
+        transform: `translate(${node.x}, ${node.y})`,
+        tabindex: "0",
+        role: "button",
+        "aria-label": `${node.title} — ${node.category}`
+      });
+
+      const inner = createSvgEl("g", { class: "node-inner" });
+      const rx = 11;
+      const isRight = node.side === "right";
+
+      // Match ring
+      inner.appendChild(createSvgEl("rect", {
+        x: -node.w / 2 - 4,
+        y: -node.h / 2 - 4,
+        width: node.w + 8,
+        height: node.h + 8,
+        rx: rx + 3,
+        stroke: node.color,
+        "stroke-width": "2.2",
+        class: "node-match-ring"
+      }));
+
+      // Card body
+      inner.appendChild(createSvgEl("rect", {
+        x: -node.w / 2,
+        y: -node.h / 2,
+        width: node.w,
+        height: node.h,
+        rx,
+        fill: "#0c1322",
+        stroke: "rgba(148, 163, 184, 0.22)",
+        "stroke-width": "1.2",
+        class: "node-body"
+      }));
+
+      // Small glowing dot on connector entry side
+      const dotX = isRight ? -node.w / 2 : node.w / 2;
+      inner.appendChild(createSvgEl("circle", {
+        cx: dotX,
+        cy: 0,
+        r: 3,
+        fill: node.color,
+        opacity: "0.9"
+      }));
+
+      // Icon
+      const iconX = isRight ? -node.w / 2 + 12 : node.w / 2 - 30;
+      const iconG = createSvgEl("g", {
+        transform: `translate(${iconX}, -8) scale(0.67)`,
+        fill: "none",
+        stroke: node.color,
+        "stroke-width": "2.1",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        opacity: "0.92"
+      });
+      iconG.innerHTML = ICON_PATHS[node.icon] || ICON_PATHS.link;
+      inner.appendChild(iconG);
+
+      // Label
+      const textX = isRight ? -node.w / 2 + 34 : node.w / 2 - 35;
+      const label = createSvgEl("text", {
+        x: textX,
+        y: 4.5,
+        fill: "#e2e8f0",
+        "font-size": "12.8",
+        "font-weight": "500",
+        "text-anchor": isRight ? "start" : "end"
+      });
+      label.textContent = node.title;
+      inner.appendChild(label);
+
+      // Tiny external arrow on hover
+      const extX = isRight ? node.w / 2 - 19 : -node.w / 2 + 9;
+      const extG = createSvgEl("g", {
+        class: "node-external-hint",
+        transform: `translate(${extX}, -5.5)`,
+        fill: "none",
+        stroke: node.color,
+        "stroke-width": "1.8",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round"
+      });
+      extG.innerHTML = '<line x1="2" y1="9" x2="9" y2="2"/><polyline points="4 2 9 2 9 7"/>';
+      inner.appendChild(extG);
+
+      g.appendChild(inner);
+      attachNodeEvents(g, node);
+      return g;
+    }
+
+    function attachNodeEvents(el, node) {
+      el.addEventListener("click", (e) => {
+        if (didDrag) return;
+        e.stopPropagation();
+        selectNode(node.id);
+      });
+
+      el.addEventListener("mouseenter", () => {
+        state.hoveredId = node.id;
+        updateVisualStates();
+      });
+
+      el.addEventListener("mouseleave", () => {
+        if (state.hoveredId === node.id) {
+          state.hoveredId = null;
+          updateVisualStates();
+        }
+      });
+
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          if (state.selectedId === node.id && node.type === "leaf") {
+            window.open(node.url, "_blank", "noopener,noreferrer");
+          } else {
+            selectNode(node.id);
+          }
+        }
+      });
+    }
+
+    function renderLegend(branches) {
+      const container = document.getElementById("branch-legend");
+      container.innerHTML = "";
+      for (const branch of branches) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "legend-chip";
+        chip.dataset.branch = branch.id;
+        chip.style.setProperty("--chip-color", branch.color);
+        chip.innerHTML = `<span class="legend-dot"></span><span>${branch.title}</span>`;
+        chip.addEventListener("click", () => {
+          if (state.collapsed.has(branch.id)) {
+            state.collapsed.delete(branch.id);
+          }
+          selectNode(branch.id, { focus: true });
+        });
+        container.appendChild(chip);
+      }
+    }
+
+    /* ==========================================================================
+       Search, Collapse, Selection & Visual Highlighting
+       ========================================================================== */
+    function matchesQuery(node, q) {
+      if (!q) return false;
+      const hay = [
+        node.title,
+        node.category || "",
+        node.summary || "",
+        node.url || "",
+        node.domain || ""
+      ]
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    }
+
+    function updateVisualStates() {
+      const q = state.searchQuery.trim().toLowerCase();
+      const searching = q.length > 0;
+      const matchedIds = new Set();
+      const matchedBranches = new Set();
+
+      if (searching) {
+        for (const [id, node] of nodeIndex.entries()) {
+          if (id === "hub") continue;
+          if (matchesQuery(node, q)) {
+            matchedIds.add(id);
+            if (node.branchId) matchedBranches.add(node.branchId);
+          }
+        }
+      }
+
+      // Determine active focus branch (hover takes precedence over selection)
+      const activeId = state.hoveredId || state.selectedId;
+      const activeNode = activeId ? nodeIndex.get(activeId) : null;
+
+      // Update search count badge
+      const countEl = document.getElementById("search-count");
+      const searchWrap = document.getElementById("search-wrap");
+      searchWrap.classList.toggle("has-value", searching);
+      if (searching) {
+        const leafMatches = [...matchedIds].filter((id) => nodeIndex.get(id).type === "leaf").length;
+        const totalMatch = matchedIds.size;
+        countEl.textContent = leafMatches > 0 ? `${leafMatches} found` : `${totalMatch} found`;
+        countEl.classList.add("visible");
+        countEl.classList.toggle("empty", totalMatch === 0);
+      } else {
+        countEl.classList.remove("visible", "empty");
+      }
+
+      // Update collapse pills & toggle-all button
+      let allCollapsed = MIND_MAP_DATA.length > 0;
+      for (const b of MIND_MAP_DATA) {
+        const isCollapsed = state.collapsed.has(b.id) && !matchedBranches.has(b.id);
+        if (!state.collapsed.has(b.id)) allCollapsed = false;
+        const ui = domCollapseLabels.get(b.id);
+        if (ui) {
+          const count = (b.links || []).length;
+          ui.textEl.textContent = isCollapsed ? `+${count}` : "−";
+          const width = isCollapsed && count >= 10 ? 28 : isCollapsed ? 24 : 20;
+          ui.bgEl.setAttribute("x", -width / 2);
+          ui.bgEl.setAttribute("width", width);
+        }
+      }
+      const toggleLabel = document.getElementById("toggle-all-label");
+      const toggleBtn = document.getElementById("toggle-all-btn");
+      if (toggleLabel) toggleLabel.textContent = allCollapsed ? "Expand All" : "Collapse All";
+      if (toggleBtn) toggleBtn.title = allCollapsed ? "Expand all branches" : "Collapse all branches";
+
+      // Update nodes
+      for (const [id, el] of domNodes.entries()) {
+        const node = nodeIndex.get(id);
+        const isSelected = state.selectedId === id;
+        const isHidden =
+          node.type === "leaf" &&
+          state.collapsed.has(node.branchId) &&
+          !matchedBranches.has(node.branchId);
+        const isMatch = searching && matchedIds.has(id);
+
+        let isDimmed = false;
+        if (searching) {
+          if (id === "hub") {
+            isDimmed = false;
+          } else if (node.type === "branch") {
+            isDimmed = !matchedIds.has(id) && !matchedBranches.has(id);
+          } else {
+            isDimmed = !matchedIds.has(id);
+          }
+        } else if (activeNode && activeNode.type !== "hub") {
+          if (activeNode.type === "branch") {
+            isDimmed = id !== "hub" && node.branchId !== activeNode.branchId;
+          } else if (activeNode.type === "leaf") {
+            isDimmed = id !== "hub" && id !== activeNode.id && id !== activeNode.branchId;
+          }
+        }
+
+        el.classList.toggle("is-hidden", isHidden);
+        el.classList.toggle("is-match", isMatch);
+        el.classList.toggle("is-dimmed", isDimmed && !isHidden);
+        el.classList.toggle("is-selected", isSelected);
+
+        // Update stroke color on hovered/selected leaf
+        if (node.type === "leaf") {
+          const body = el.querySelector(".node-body");
+          if (body) {
+            if (isSelected || isMatch || state.hoveredId === id) {
+              body.setAttribute("stroke", node.color);
+              body.setAttribute("stroke-opacity", isSelected ? "1" : "0.85");
+            } else {
+              body.setAttribute("stroke", "rgba(148, 163, 184, 0.22)");
+              body.setAttribute("stroke-opacity", "1");
+            }
+          }
+        }
+      }
+
+      // Update connectors
+      for (const c of domConnectors) {
+        const branchCollapsed = state.collapsed.has(c.branchId) && !matchedBranches.has(c.branchId);
+        const isHidden = c.level === 2 && branchCollapsed;
+
+        let isActive = false;
+        let isDimmed = false;
+
+        if (searching) {
+          if (c.level === 1) {
+            isActive = matchedBranches.has(c.branchId);
+            isDimmed = !isActive;
+          } else {
+            isActive = matchedIds.has(c.toId);
+            isDimmed = !isActive;
+          }
+        } else if (activeNode && activeNode.type !== "hub") {
+          if (activeNode.type === "branch") {
+            isActive = c.branchId === activeNode.branchId;
+            isDimmed = !isActive;
+          } else if (activeNode.type === "leaf") {
+            isActive =
+              (c.level === 1 && c.branchId === activeNode.branchId) ||
+              c.toId === activeNode.id;
+            isDimmed = !isActive;
+          }
+        }
+
+        c.el.classList.toggle("is-hidden", isHidden);
+        c.el.classList.toggle("is-active", isActive && !isHidden);
+        c.el.classList.toggle("is-dimmed", isDimmed && !isHidden);
+      }
+
+      // Update legend active chip
+      document.querySelectorAll(".legend-chip").forEach((chip) => {
+        const bId = chip.dataset.branch;
+        const active =
+          (activeNode && activeNode.branchId === bId) ||
+          (searching && matchedBranches.has(bId));
+        chip.classList.toggle("active", Boolean(active));
+      });
+    }
+
+    function toggleBranch(branchId) {
+      if (state.collapsed.has(branchId)) {
+        state.collapsed.delete(branchId);
+      } else {
+        state.collapsed.add(branchId);
+        // If selected node is inside the branch being collapsed, move selection to the branch
+        const sel = nodeIndex.get(state.selectedId);
+        if (sel && sel.type === "leaf" && sel.branchId === branchId) {
+          selectNode(branchId);
+        }
+      }
+      updateVisualStates();
+    }
+
+    function toggleAllBranches() {
+      const anyExpanded = MIND_MAP_DATA.some((b) => !state.collapsed.has(b.id));
+      if (anyExpanded) {
+        MIND_MAP_DATA.forEach((b) => state.collapsed.add(b.id));
+        const sel = nodeIndex.get(state.selectedId);
+        if (sel && sel.type === "leaf") closeSideCard();
+      } else {
+        state.collapsed.clear();
+      }
+      updateVisualStates();
+      fitToView(true);
+    }
+
+    /* ==========================================================================
+       Side Card Inspector
+       ========================================================================== */
+    const sideCard = document.getElementById("side-card");
+    const cardCategory = document.getElementById("card-category");
+    const cardIcon = document.getElementById("card-icon");
+    const cardTitle = document.getElementById("card-title");
+    const cardDomain = document.getElementById("card-domain");
+    const cardSummary = document.getElementById("card-summary");
+    const cardBody = document.getElementById("card-body");
+
+    function selectNode(id, opts = {}) {
+      const node = nodeIndex.get(id);
+      if (!node) return;
+      state.selectedId = id;
+      updateVisualStates();
+      populateSideCard(node);
+      sideCard.classList.add("open");
+
+      if (opts.focus) {
+        centerOnNode(node);
+      }
+    }
+
+    function closeSideCard() {
+      state.selectedId = null;
+      sideCard.classList.remove("open");
+      updateVisualStates();
+    }
+
+    function populateSideCard(node) {
+      sideCard.style.setProperty("--card-accent", node.color || "#818cf8");
+      cardIcon.innerHTML = iconMarkup(node.icon, 20);
+      cardTitle.textContent = node.title;
+      cardSummary.textContent = node.summary;
+      cardBody.innerHTML = "";
+
+      if (node.type === "leaf") {
+        cardCategory.textContent = node.category;
+        cardDomain.textContent = node.domain;
+
+        const actions = document.createElement("div");
+        actions.className = "card-actions";
+
+        const launch = document.createElement("a");
+        launch.className = "btn-primary";
+        launch.href = node.url;
+        launch.target = "_blank";
+        launch.rel = "noopener noreferrer";
+        launch.innerHTML = `<span>Launch</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`;
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "btn-secondary";
+        copyBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copy URL</span>`;
+        copyBtn.addEventListener("click", () => copyText(node.url, copyBtn, "Copy URL", "Copied!"));
+
+        actions.appendChild(launch);
+        actions.appendChild(copyBtn);
+        cardBody.appendChild(actions);
+      } else if (node.type === "branch") {
+        cardCategory.textContent = "Branch";
+        cardDomain.textContent = `${node.links.length} link${node.links.length === 1 ? "" : "s"}`;
+
+        const toggleBtn = document.createElement("button");
+        toggleBtn.type = "button";
+        toggleBtn.className = "btn-secondary";
+        toggleBtn.style.width = "100%";
+        const updateBranchBtn = () => {
+          const isCollapsed = state.collapsed.has(node.branchId);
+          toggleBtn.textContent = isCollapsed ? "Expand branch" : "Collapse branch";
+        };
+        updateBranchBtn();
+        toggleBtn.addEventListener("click", () => {
+          toggleBranch(node.branchId);
+          updateBranchBtn();
+        });
+        cardBody.appendChild(toggleBtn);
+
+        const label = document.createElement("div");
+        label.className = "card-section-label";
+        label.textContent = "Quick Launch";
+        cardBody.appendChild(label);
+
+        const list = document.createElement("div");
+        list.className = "card-link-list";
+        node.links.forEach((link) => {
+          const a = document.createElement("a");
+          a.className = "card-child-item";
+          a.href = link.url;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.innerHTML = `
+            <div>
+              <div>${escapeHtml(link.title)}</div>
+              <div class="card-child-sub">${escapeHtml(getDomain(link.url))}</div>
+            </div>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: ${node.color}; flex-shrink: 0;">
+              <line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/>
+            </svg>
+          `;
+          list.appendChild(a);
+        });
+        cardBody.appendChild(list);
+      } else {
+        // Center hub card
+        cardCategory.textContent = "Command Hub";
+        cardDomain.textContent = node.subtitle;
+
+        const copyEmbedBtn = document.createElement("button");
+        copyEmbedBtn.type = "button";
+        copyEmbedBtn.className = "btn-secondary";
+        copyEmbedBtn.style.width = "100%";
+        copyEmbedBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><polyline points="9 9 6 12 9 15"/><polyline points="15 9 18 12 15 15"/></svg><span>Copy Notion Embed URL</span>`;
+        copyEmbedBtn.addEventListener("click", () => {
+          const u = new URL(window.location.href);
+          u.searchParams.set("embed", "1");
+          copyText(u.toString(), copyEmbedBtn, "Copy Notion Embed URL", "Embed URL Copied!");
+        });
+        cardBody.appendChild(copyEmbedBtn);
+
+        const label = document.createElement("div");
+        label.className = "card-section-label";
+        label.textContent = "Shortcuts";
+        cardBody.appendChild(label);
+
+        const grid = document.createElement("div");
+        grid.className = "shortcut-grid";
+        grid.innerHTML = `
+          <span class="shortcut-key">/</span><span>Focus search</span>
+          <span class="shortcut-key">+ / −</span><span>Zoom in / out</span>
+          <span class="shortcut-key">0</span><span>Reset & fit view</span>
+          <span class="shortcut-key">Esc</span><span>Close card or clear search</span>
+          <span class="shortcut-key">2× Click</span><span>Collapse branch</span>
+        `;
+        cardBody.appendChild(grid);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    async function copyText(text, btn, defaultLabel, successLabel) {
+      let ok = false;
+      try {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } catch {
+        // Fallback for restrictive iframe contexts (e.g., Notion embeds)
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          ok = document.execCommand("copy");
+          ta.remove();
+        } catch {
+          ok = false;
+        }
+      }
+
+      const span = btn.querySelector("span");
+      if (ok && span) {
+        btn.classList.add("copied");
+        span.textContent = successLabel;
+        clearTimeout(btn._copyTimer);
+        btn._copyTimer = setTimeout(() => {
+          btn.classList.remove("copied");
+          span.textContent = defaultLabel;
+        }, 1600);
+      }
+    }
+
+    /* ==========================================================================
+       Smooth Pan, Zoom & Camera Engine
+       ========================================================================== */
+    const MIN_SCALE = 0.35;
+    const MAX_SCALE = 2.6;
+
+    function clampScale(s) {
+      return Math.max(MIN_SCALE, Math.min(MAX_SCALE, s));
+    }
+
+    function applyTransform() {
+      const { x, y, scale } = state.view;
+      scene.setAttribute("transform", `translate(${x.toFixed(2)}, ${y.toFixed(2)}) scale(${scale.toFixed(4)})`);
+      const spacing = Math.max(14, 28 * scale);
+      gridLayer.style.backgroundSize = `${spacing.toFixed(2)}px ${spacing.toFixed(2)}px`;
+      gridLayer.style.backgroundPosition = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
+      document.getElementById("zoom-reset-btn").textContent = `${Math.round(scale * 100)}%`;
+    }
+
+    function animateCamera() {
+      if (state.animating) return;
+      state.animating = true;
+
+      const step = () => {
+        const dx = state.targetView.x - state.view.x;
+        const dy = state.targetView.y - state.view.y;
+        const ds = state.targetView.scale - state.view.scale;
+        const ease = 0.22;
+
+        if (Math.abs(dx) < 0.3 && Math.abs(dy) < 0.3 && Math.abs(ds) < 0.0015) {
+          state.view.x = state.targetView.x;
+          state.view.y = state.targetView.y;
+          state.view.scale = state.targetView.scale;
+          applyTransform();
+          state.animating = false;
+          return;
+        }
+
+        state.view.x += dx * ease;
+        state.view.y += dy * ease;
+        state.view.scale += ds * ease;
+        applyTransform();
+        requestAnimationFrame(step);
+      };
+
+      requestAnimationFrame(step);
+    }
+
+    function setCamera(x, y, scale, animate = true) {
+      state.targetView.x = x;
+      state.targetView.y = y;
+      state.targetView.scale = clampScale(scale);
+      if (animate) {
+        animateCamera();
+      } else {
+        state.view.x = state.targetView.x;
+        state.view.y = state.targetView.y;
+        state.view.scale = state.targetView.scale;
+        applyTransform();
+      }
+    }
+
+    function fitToView(animate = true) {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const padX = state.embedMode ? 36 : 72;
+      const padY = state.embedMode ? 36 : 112;
+      const b = state.bounds;
+      const contentW = Math.max(100, b.maxX - b.minX);
+      const contentH = Math.max(100, b.maxY - b.minY);
+      const scale = clampScale(
+        Math.min((vw - padX * 2) / contentW, (vh - padY * 2) / contentH, state.embedMode ? 1.02 : 1.06)
+      );
+      const cx = (b.minX + b.maxX) / 2;
+      const cy = (b.minY + b.maxY) / 2;
+      const verticalOffset = state.embedMode ? 0 : 12;
+      setCamera(vw / 2 - cx * scale, vh / 2 - cy * scale + verticalOffset, scale, animate);
+    }
+
+    function centerOnNode(node) {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      // Shift slightly left on wide screens when side card is open
+      const cardOffset = vw > 760 ? 110 : 0;
+      const scale = Math.max(state.targetView.scale, 0.92);
+      setCamera(vw / 2 - cardOffset - node.x * scale, vh / 2 - node.y * scale, scale, true);
+    }
+
+    function zoomAt(factor, clientX, clientY, animate = true) {
+      const base = animate ? state.targetView : state.view;
+      const nextScale = clampScale(base.scale * factor);
+      const ratio = nextScale / base.scale;
+      const nextX = clientX - (clientX - base.x) * ratio;
+      const nextY = clientY - (clientY - base.y) * ratio;
+      setCamera(nextX, nextY, nextScale, animate);
+    }
+
+    /* Pointer Pan + Pinch-to-Zoom */
+    const activePointers = new Map();
+    let panStart = null;
+    let lastPinchDist = null;
+    let didDrag = false;
+    let dragCaptured = false;
+
+    viewport.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 1) {
+        didDrag = false;
+        dragCaptured = false;
+        panStart = {
+          x: e.clientX,
+          y: e.clientY,
+          vx: state.view.x,
+          vy: state.view.y
+        };
+      } else if (activePointers.size === 2) {
+        const pts = [...activePointers.values()];
+        lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        panStart = null;
+      }
+    });
+
+    viewport.addEventListener("pointermove", (e) => {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 1 && panStart) {
+        const dx = e.clientX - panStart.x;
+        const dy = e.clientY - panStart.y;
+        if (!didDrag && Math.hypot(dx, dy) > 4) {
+          didDrag = true;
+          viewport.classList.add("dragging");
+          if (!dragCaptured) {
+            try {
+              viewport.setPointerCapture(e.pointerId);
+              dragCaptured = true;
+            } catch {
+              // Ignore if pointer capture is unavailable
+            }
+          }
+        }
+        if (didDrag) {
+          setCamera(panStart.vx + dx, panStart.vy + dy, state.view.scale, false);
+        }
+      } else if (activePointers.size === 2) {
+        const pts = [...activePointers.values()];
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        const midX = (pts[0].x + pts[1].x) / 2;
+        const midY = (pts[0].y + pts[1].y) / 2;
+        if (lastPinchDist && dist > 10) {
+          zoomAt(dist / lastPinchDist, midX, midY, false);
+        }
+        lastPinchDist = dist;
+        didDrag = true;
+      }
+    });
+
+    function endPointer(e) {
+      if (!activePointers.has(e.pointerId)) return;
+      const wasClick = activePointers.size === 1 && !didDrag;
+      activePointers.delete(e.pointerId);
+      if (dragCaptured) {
+        try {
+          viewport.releasePointerCapture(e.pointerId);
+        } catch {
+          // Ignore if already released
+        }
+        dragCaptured = false;
+      }
+      if (activePointers.size < 2) lastPinchDist = null;
+      if (activePointers.size === 0) {
+        panStart = null;
+        viewport.classList.remove("dragging");
+        // Click on blank canvas closes side card
+        if (wasClick && (e.target === svg || e.target === viewport)) {
+          closeSideCard();
+        }
+        // Reset drag flag right after the click event phase
+        setTimeout(() => {
+          didDrag = false;
+        }, 0);
+      }
+    }
+
+    viewport.addEventListener("pointerup", endPointer);
+    viewport.addEventListener("pointercancel", endPointer);
+
+    // Wheel zoom centered on cursor
+    viewport.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        const sensitivity = e.ctrlKey ? 0.0085 : 0.0018;
+        const factor = Math.exp(-e.deltaY * sensitivity);
+        zoomAt(factor, e.clientX, e.clientY, false);
+      },
+      { passive: false }
+    );
+
+    // Double-click blank canvas resets view
+    viewport.addEventListener("dblclick", (e) => {
+      if (e.target === svg || e.target === viewport) {
+        fitToView(true);
+      }
+    });
+
+    /* ==========================================================================
+       Controls & Embed Mode
+       ========================================================================== */
+    function setEmbedMode(enabled) {
+      state.embedMode = enabled;
+      document.body.classList.toggle("embed-mode", enabled);
+      try {
+        const u = new URL(window.location.href);
+        if (enabled) u.searchParams.set("embed", "1");
+        else u.searchParams.delete("embed");
+        history.replaceState(null, "", u.toString());
+      } catch {
+        // Ignore on file:// origins where replaceState may be restricted
+      }
+      fitToView(true);
+    }
+
+    document.getElementById("zoom-in-btn").addEventListener("click", () => {
+      zoomAt(1.24, window.innerWidth / 2, window.innerHeight / 2, true);
+    });
+    document.getElementById("zoom-out-btn").addEventListener("click", () => {
+      zoomAt(1 / 1.24, window.innerWidth / 2, window.innerHeight / 2, true);
+    });
+    document.getElementById("zoom-reset-btn").addEventListener("click", () => fitToView(true));
+    document.getElementById("fit-btn").addEventListener("click", () => fitToView(true));
+    document.getElementById("toggle-all-btn").addEventListener("click", toggleAllBranches);
+    document.getElementById("embed-toggle-btn").addEventListener("click", () => setEmbedMode(true));
+    document.getElementById("embed-exit-btn").addEventListener("click", () => setEmbedMode(false));
+    document.getElementById("card-close").addEventListener("click", closeSideCard);
+
+    // Search input
+    const searchInput = document.getElementById("search-input");
+    const searchClear = document.getElementById("search-clear");
+
+    searchInput.addEventListener("input", (e) => {
+      state.searchQuery = e.target.value;
+      updateVisualStates();
+    });
+
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (state.searchQuery) {
+          e.stopPropagation();
+          state.searchQuery = "";
+          searchInput.value = "";
+          updateVisualStates();
+        }
+        searchInput.blur();
+      } else if (e.key === "Enter") {
+        const q = state.searchQuery.trim().toLowerCase();
+        if (!q) return;
+        const firstLeaf = [...nodeIndex.values()].find(
+          (n) => n.type === "leaf" && matchesQuery(n, q)
+        );
+        const firstMatch =
+          firstLeaf ||
+          [...nodeIndex.values()].find((n) => n.type === "branch" && matchesQuery(n, q));
+        if (firstMatch) {
+          selectNode(firstMatch.id, { focus: true });
+        }
+      }
+    });
+
+    searchClear.addEventListener("click", () => {
+      state.searchQuery = "";
+      searchInput.value = "";
+      updateVisualStates();
+      searchInput.focus();
+    });
+
+    // Global keyboard shortcuts
+    window.addEventListener("keydown", (e) => {
+      const typing = document.activeElement === searchInput;
+      if (e.key === "/" && !typing && !state.embedMode) {
+        e.preventDefault();
+        searchInput.focus();
+        searchInput.select();
+      } else if (e.key === "Escape") {
+        if (typing && state.searchQuery) {
+          state.searchQuery = "";
+          searchInput.value = "";
+          updateVisualStates();
+        } else {
+          closeSideCard();
+        }
+      } else if (!typing) {
+        if (e.key === "=" || e.key === "+") {
+          zoomAt(1.2, window.innerWidth / 2, window.innerHeight / 2, true);
+        } else if (e.key === "-" || e.key === "_") {
+          zoomAt(1 / 1.2, window.innerWidth / 2, window.innerHeight / 2, true);
+        } else if (e.key === "0") {
+          fitToView(true);
+        }
+      }
+    });
+
+    // Keep view nicely fitted on resize
+    let resizeTimer = null;
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => fitToView(true), 120);
+    });
+
+    /* ==========================================================================
+       Boot
+       ========================================================================== */
+    renderMindMap();
+    fitToView(false);
+  </script>
+</body>
+</html>
